@@ -23,7 +23,7 @@ const stats = {
   'deadrails': { minute: { executions: [], users: new Set() }, hour: { executions: [], users: new Set() }, day: { executions: [], users: new Set() } },
   'adoptme': { minute: { executions: [], users: new Set() }, hour: { executions: [], users: new Set() }, day: { executions: [], users: new Set() } },
   'bitesbynight': { minute: { executions: [], users: new Set() }, hour: { executions: [], users: new Set() }, day: { executions: [], users: new Set() } }
-} as Record<string, { minute: { executions: any[], users: Set<string> }, hour: { executions: any[], users: Set<string> }, day: { executions: any[], users: Set<string> } }>;
+};
 const previousStats = {
   '99nights': { hour: { executions: 0, users: 0, timestamp: 0 }, day: { executions: 0, users: 0, timestamp: 0 } },
   'inkgames': { hour: { executions: 0, users: 0, timestamp: 0 }, day: { executions: 0, users: 0, timestamp: 0 } },
@@ -32,7 +32,7 @@ const previousStats = {
   'deadrails': { hour: { executions: 0, users: 0, timestamp: 0 }, day: { executions: 0, users: 0, timestamp: 0 } },
   'adoptme': { hour: { executions: 0, users: 0, timestamp: 0 }, day: { executions: 0, users: 0, timestamp: 0 } },
   'bitesbynight': { hour: { executions: 0, users: 0, timestamp: 0 }, day: { executions: 0, users: 0, timestamp: 0 } }
-} as Record<string, { hour: { executions: number, users: number, timestamp: number }, day: { executions: number, users: number, timestamp: number } }>;
+};
 const ONE_MINUTE = 60 * 1000;
 const ONE_HOUR = 60 * ONE_MINUTE;
 const ONE_DAY = 24 * ONE_HOUR;
@@ -57,13 +57,13 @@ const ROLES_TO_REMOVE = [
 ];
 const BAN_WINDOW_MS = 60 * 1000;
 const BAN_RATE_LIMIT = 5;
-const recentBans = new Map<string, number[]>();
+const recentBans = new Map();
 
 const OWNER_USER_ID = '608461552034643992';
 const ROBLOX_USERNAME_CHANNELS = [
   { channelId: '1482953169364455616', roleId: '1356128498577571841' },
   { channelId: '1506453664263442432', roleId: '1487176560812232875' },
-] as const;
+];
 
 function getCurrentTimeFormatted() {
   const now = new Date();
@@ -80,7 +80,7 @@ function getTimeUntilNextDayReset() {
   const tomorrow = new Date(now);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   tomorrow.setUTCHours(0, 0, 0, 0);
-  const msUntilReset = (tomorrow as any) - (now as any);
+  const msUntilReset = tomorrow - now;
   const hoursUntilReset = Math.floor(msUntilReset / (1000 * 60 * 60));
   const minutesUntilReset = Math.floor((msUntilReset % (1000 * 60 * 60)) / (1000 * 60));
   return `${hoursUntilReset}h ${minutesUntilReset}m`;
@@ -90,7 +90,7 @@ function getTimeUntilNextHour() {
   const nextHour = new Date(now);
   nextHour.setUTCHours(nextHour.getUTCHours() + 1);
   nextHour.setUTCMinutes(0, 0, 0);
-  const msUntilNextHour = (nextHour as any) - (now as any);
+  const msUntilNextHour = nextHour - now;
   const minutesUntilNextHour = Math.floor(msUntilNextHour / (1000 * 60));
   const secondsUntilNextHour = Math.floor((msUntilNextHour % (1000 * 60)) / 1000);
   return `${minutesUntilNextHour}m ${secondsUntilNextHour}s`;
@@ -98,15 +98,15 @@ function getTimeUntilNextHour() {
 function cleanOldStats() {
   const now = Date.now();
   for (const game in stats) {
-    stats[game].minute.executions = stats[game].minute.executions.filter((t: any) => now - t.timestamp < ONE_MINUTE);
-    stats[game].minute.users = new Set([...stats[game].minute.executions.map((e: any) => e.username)]);
-    stats[game].hour.executions = stats[game].hour.executions.filter((t: any) => now - t.timestamp < ONE_HOUR);
-    stats[game].hour.users = new Set([...stats[game].hour.executions.map((e: any) => e.username)]);
-    stats[game].day.executions = stats[game].day.executions.filter((t: any) => now - t.timestamp < ONE_DAY);
-    stats[game].day.users = new Set([...stats[game].day.executions.map((e: any) => e.username)]);
+    stats[game].minute.executions = stats[game].minute.executions.filter(t => now - t.timestamp < ONE_MINUTE);
+    stats[game].minute.users = new Set([...stats[game].minute.executions.map(e => e.username)]);
+    stats[game].hour.executions = stats[game].hour.executions.filter(t => now - t.timestamp < ONE_HOUR);
+    stats[game].hour.users = new Set([...stats[game].hour.executions.map(e => e.username)]);
+    stats[game].day.executions = stats[game].day.executions.filter(t => now - t.timestamp < ONE_DAY);
+    stats[game].day.users = new Set([...stats[game].day.executions.map(e => e.username)]);
   }
 }
-async function resolveMentionToUsername(mentionText: string, message: any) {
+async function resolveMentionToUsername(mentionText, message) {
   const idMatch = mentionText && mentionText.match(/<@!?(?<id>\d+)>/);
   if (!idMatch) return null;
   const id = idMatch.groups?.id;
@@ -121,7 +121,7 @@ async function resolveMentionToUsername(mentionText: string, message: any) {
   } catch (e) {}
   return null;
 }
-async function parseExecutionFromEmbed(embed: any, message: any) {
+async function parseExecutionFromEmbed(embed, message) {
   if (!embed) return null;
   if (Array.isArray(embed.fields) && embed.fields.length > 0) {
     const possibleNames = ['username', 'user', 'executor', 'executed by', 'author', 'userid', 'user id'];
@@ -192,7 +192,7 @@ async function parseExecutionFromEmbed(embed: any, message: any) {
   }
   return null;
 }
-function parseExecutionLog(messageContent: string, message: any) {
+function parseExecutionLog(messageContent, message) {
   if (!messageContent) return null;
   if (message && message.mentions && message.mentions.users && message.mentions.users.size > 0) {
     const mentioned = message.mentions.users.first();
@@ -213,7 +213,7 @@ function parseExecutionLog(messageContent: string, message: any) {
   if (mentionIdMatch) return `<@${mentionIdMatch.groups?.id}>`;
   return null;
 }
-function trackExecution(username: string, game: string) {
+function trackExecution(username, game) {
   const now = Date.now();
   const execution = { username, timestamp: now };
   stats[game].minute.executions.push(execution);
@@ -224,8 +224,8 @@ function trackExecution(username: string, game: string) {
   stats[game].day.users.add(username);
   cleanOldStats();
 }
-function getGameName(game: string) {
-  const names: Record<string, string> = {
+function getGameName(game) {
+  const names = {
     '99nights': '99 Nights',
     'inkgames': 'iNK GAMES',
     'steala': 'Steala',
@@ -236,7 +236,7 @@ function getGameName(game: string) {
   };
   return names[game] || game;
 }
-function getSingleGameStats(game: string) {
+function getSingleGameStats(game) {
   cleanOldStats();
   const gameName = getGameName(game);
   return `**📊 ${gameName} - Execution Statistics**
@@ -269,8 +269,8 @@ function getStatsMessage() {
 
 ${allStats.join(separator)}`;
 }
-function getShortGameName(game: string) {
-  return ({
+function getShortGameName(game) {
+  return {
     '99nights': 'Nights',
     'inkgames': 'Ink',
     'steala': 'Steal',
@@ -278,12 +278,12 @@ function getShortGameName(game: string) {
     'deadrails': 'Dead',
     'adoptme': 'Adopt',
     'bitesbynight': 'Bites'
-  } as Record<string, string>)[game] || game;
+  }[game] || game;
 }
-function diffStr(num: number) {
+function diffStr(num) {
   return (num > 0 ? '+' : '') + num;
 }
-function getSingleGameComparisonCompact(game: string) {
+function getSingleGameComparisonCompact(game) {
   const g = getShortGameName(game);
   const currHExec = stats[game].hour.executions.length;
   const hExecDiff = currHExec - (previousStats[game].hour.executions || 0);
@@ -309,7 +309,7 @@ function getComparisonMessage() {
     `NextDay: ${timeUntilReset}`
   ].join('\n');
 }
-function getGameByChannelId(channelId: string) {
+function getGameByChannelId(channelId) {
   for (const [game, id] of Object.entries(CHANNELS)) {
     if (String(id) === String(channelId)) {
       return game;
@@ -331,7 +331,7 @@ async function getFile() {
     sha: res.data.sha,
   };
 }
-async function updateFile(newJson: any, sha: string, username: string, action: string) {
+async function updateFile(newJson, sha, username, action) {
   const url = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILEPATH}`;
   const content = Buffer.from(JSON.stringify(newJson, null, 2)).toString('base64');
   await axios.put(url, {
@@ -345,7 +345,7 @@ async function updateFile(newJson: any, sha: string, username: string, action: s
     },
   });
 }
-function isAllowed(message: any) {
+function isAllowed(message) {
   if (
     !message.guild
     || message.guild.id !== ALLOWED_GUILD_ID
@@ -356,7 +356,7 @@ function isAllowed(message: any) {
   }
   return true;
 }
-function detectAction(text: string) {
+function detectAction(text) {
   const t = text.toLowerCase();
   if (t.includes('timeout')) return 'timeout';
   if (t.includes('mute')) return 'mute';
@@ -366,7 +366,7 @@ function detectAction(text: string) {
   if (t.includes('kick')) return 'kick';
   return null;
 }
-function getAllText(message: any) {
+function getAllText(message) {
   const parts = [message.content || ''];
   for (const e of message.embeds) {
     if (e.title) parts.push(e.title);
@@ -379,19 +379,19 @@ function getAllText(message: any) {
   }
   return parts.join(' ');
 }
-async function stripRoles(member: any, includeWatchedRole = false) {
+async function stripRoles(member, includeWatchedRole = false) {
   const rolesToStrip = includeWatchedRole
     ? [...ROLES_TO_REMOVE, WATCHED_ROLE_ID]
     : ROLES_TO_REMOVE;
   for (const roleId of rolesToStrip) {
     if (member.roles.cache.has(roleId)) {
-      await member.roles.remove(roleId).catch((e: any) =>
+      await member.roles.remove(roleId).catch(e =>
         console.error(`[Watcher] Failed to remove role ${roleId}:`, e.message)
       );
     }
   }
 }
-function getModeratorFromFooter(message: any, guild: any) {
+function getModeratorFromFooter(message, guild) {
   if (message.embeds && message.embeds.length > 0) {
     const embed = message.embeds[0];
     if (embed.footer && embed.footer.text) {
@@ -435,7 +435,7 @@ const FILLER_WORDS = new Set([
   'people', 'person', 'them', 'there', 'right', 'left', 'next',
 ]);
 
-function looksLikeRobloxUsername(token: string, inSentence = false): boolean {
+function looksLikeRobloxUsername(token, inSentence = false) {
   if (!ROBLOX_USERNAME_RE.test(token)) return false;
   if (FILLER_WORDS.has(token.toLowerCase())) return false;
   if (inSentence) {
@@ -445,20 +445,20 @@ function looksLikeRobloxUsername(token: string, inSentence = false): boolean {
   return true;
 }
 
-function parseRobloxUsernames(text: string): string[] {
+function parseRobloxUsernames(text) {
   let t = text
     .replace(/\([^)]+\)/g, ' ')
     .replace(/@/g, '')
     .replace(/\n/g, ',');
 
-  t = t.replace(/^([^:,]{1,60}):\s*/i, (_match: string, before: string) => {
+  t = t.replace(/^([^:,]{1,60}):\s*/i, (match, before) => {
     if (/^[a-zA-Z\s]+$/.test(before.trim())) return '';
-    return _match;
+    return match;
   });
 
   const rawTokens = t.split(/[,]+|\s+and\s+|\.\s+/);
 
-  const usernames: string[] = [];
+  const usernames = [];
 
   for (const token of rawTokens) {
     const clean = token.replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
@@ -491,7 +491,7 @@ export async function startBot() {
   let lastHourIndex = 0;
   let lastDayIndex = 0;
 
-  const lastBotReply = new Map<string, string>();
+  const lastBotReply = new Map();
 
   client.on('ready', async () => {
     const now = Date.now();
@@ -510,27 +510,27 @@ export async function startBot() {
         timestamp: now
       };
     }
-    console.log(`[Bot] Started and ready as ${client.user!.tag}`);
+    console.log(`[Bot] Started and ready as ${client.user.tag}`);
   });
 
-  client.on('messageCreate', async (message: any) => {
+  client.on('messageCreate', async (message) => {
     if (message.channelId === MOD_LOG_CHANNEL_ID) {
       const guild = message.guild;
       if (guild && guild.id === '1347804635989016617') {
-        let moderatorId: string | null = null;
-        let member: any = null;
-        let usernameFromFooter: string | null = null;
+        let moderatorId = null;
+        let member = null;
+        let usernameFromFooter = null;
         let result = getModeratorFromFooter(message, guild);
         if (result) {
           if (result.type === 'id') {
-            moderatorId = result.id!;
+            moderatorId = result.id;
             try {
               member = await guild.members.fetch(moderatorId);
             } catch {}
           } else if (result.type === 'username') {
-            usernameFromFooter = result.username!;
+            usernameFromFooter = result.username;
             member = guild.members.cache.find(
-              (m: any) => m.user.username === usernameFromFooter || m.nickname === usernameFromFooter
+              m => m.user.username === usernameFromFooter || m.nickname === usernameFromFooter
             );
             moderatorId = member ? member.id : null;
           }
@@ -545,7 +545,7 @@ export async function startBot() {
               if (member) await stripRoles(member, false);
               const alertChannel = guild.channels.cache.get(ALERT_CHANNEL_ID);
               if (alertChannel) {
-                await (alertChannel as any).send(
+                await alertChannel.send(
                   `**${displayName}** is abusing and lost his roles because he abused. To get roles back wait for ${RINGTA_MENTION}.`
                 ).catch(console.error);
               }
@@ -553,12 +553,12 @@ export async function startBot() {
             }
             if (hasWatchedRole && action === 'ban') {
               const now = Date.now();
-              const timestamps = recentBans.get(moderatorId!) || [];
-              const recent = timestamps.filter((t: number) => now - t < BAN_WINDOW_MS);
+              const timestamps = recentBans.get(moderatorId) || [];
+              const recent = timestamps.filter(t => now - t < BAN_WINDOW_MS);
               recent.push(now);
-              recentBans.set(moderatorId!, recent);
+              recentBans.set(moderatorId, recent);
               if (recent.length >= BAN_RATE_LIMIT) {
-                recentBans.set(moderatorId!, []);
+                recentBans.set(moderatorId, []);
                 if (member) await stripRoles(member, true);
                 console.log(`[Watcher] Role holder ${displayName} hit ban rate limit — roles removed silently`);
               }
@@ -577,7 +577,7 @@ export async function startBot() {
         if (usernames.length > 0) {
           const prevReplyId = lastBotReply.get(robloxChanConfig.channelId);
           if (prevReplyId && message.channel && 'messages' in message.channel) {
-            await (message.channel as any).messages.delete(prevReplyId).catch(() => {});
+            await message.channel.messages.delete(prevReplyId).catch(() => {});
             lastBotReply.delete(robloxChanConfig.channelId);
           }
           const replyText = usernames.length === 1
@@ -599,7 +599,7 @@ export async function startBot() {
 
       const prevReplyId = lastBotReply.get(robloxChanConfig.channelId);
       if (prevReplyId && message.channel && 'messages' in message.channel) {
-        await (message.channel as any).messages.delete(prevReplyId).catch(() => {});
+        await message.channel.messages.delete(prevReplyId).catch(() => {});
         lastBotReply.delete(robloxChanConfig.channelId);
       }
 
@@ -622,35 +622,35 @@ export async function startBot() {
     }
     if (message.content.startsWith('.add ') && isAllowed(message)) {
       const username = message.content.split(' ')[1];
-      if (!username) return message.reply('Provide a real Roblox username. Usage: .add name') as any;
+      if (!username) return message.reply('Provide a real Roblox username. Usage: .add name');
       try {
         const { json, sha } = await getFile();
         json.allowed_users = json.allowed_users || [];
         if (json.allowed_users.includes(username)) {
-          return message.reply(`${username} is already whitelisted.`) as any;
+          return message.reply(`${username} is already whitelisted.`);
         }
         json.allowed_users.push(username);
         await updateFile(json, sha, username, 'Added');
-        return message.reply(`${username} added to the whitelist!`) as any;
+        return message.reply(`${username} added to the whitelist!`);
       } catch (err) {
-        return message.reply('Failed to update the whitelist. Check logs or ask ringta if still broken.') as any;
+        return message.reply('Failed to update the whitelist. Check logs or ask ringta if still broken.');
       }
     }
     if (message.content.startsWith('.remove ') && isAllowed(message)) {
       const username = message.content.split(' ')[1];
-      if (!username) return message.reply('Provide a Roblox username. Usage: .remove name') as any;
+      if (!username) return message.reply('Provide a Roblox username. Usage: .remove name');
       try {
         const { json, sha } = await getFile();
         json.allowed_users = json.allowed_users || [];
         const idx = json.allowed_users.indexOf(username);
         if (idx === -1) {
-          return message.reply(`${username} is not in the whitelist.`) as any;
+          return message.reply(`${username} is not in the whitelist.`);
         }
         json.allowed_users.splice(idx, 1);
         await updateFile(json, sha, username, 'Removed');
-        return message.reply(`${username} removed from the whitelist!`) as any;
+        return message.reply(`${username} removed from the whitelist!`);
       } catch (err) {
-        return message.reply('Failed to update the whitelist.') as any;
+        return message.reply('Failed to update the whitelist.');
       }
     }
     if (message.content === '.list' && isAllowed(message)) {
@@ -658,43 +658,42 @@ export async function startBot() {
         const { json } = await getFile();
         const users = json.allowed_users || [];
         if (!users.length) {
-          return message.reply('Whitelist is empty.') as any;
+          return message.reply('Whitelist is empty.');
         }
         if (users.length > 50) {
           const text = users.join('\n');
           const buffer = Buffer.from(text, 'utf8');
           const attachment = new AttachmentBuilder(buffer, { name: 'allowed_users.txt' });
-          return message.reply({ content: `There are ${users.length} whitelisted users:`, files: [attachment] }) as any;
+          return message.reply({ content: `There are ${users.length} whitelisted users:`, files: [attachment] });
         } else {
-          return message.reply('**Allowed users:**\n' + users.join(', ')) as any;
+          return message.reply('**Allowed users:**\n' + users.join(', '));
         }
       } catch (err) {
-        return message.reply('Could not fetch the whitelist.') as any;
+        return message.reply('Could not fetch the whitelist.');
       }
     }
     if (message.content === '.listchannel' && message.author?.id === OWNER_USER_ID) {
       try {
         await message.reply('Scanning both username channels...').catch(() => null);
 
-        const allUsernames = new Set<string>();
+        const allUsernames = new Set();
 
         for (const { channelId } of ROBLOX_USERNAME_CHANNELS) {
           try {
             const chan = await client.channels.fetch(channelId).catch(() => null);
             if (!chan || !('messages' in chan)) continue;
 
-            let lastId: string | undefined = undefined;
+            let lastId = undefined;
             for (let batch = 0; batch < 5; batch++) {
-              const options: any = { limit: 100 };
+              const options = { limit: 100 };
               if (lastId) options.before = lastId;
-              const fetched = await (chan as any).messages.fetch(options).catch(() => null);
+              const fetched = await chan.messages.fetch(options).catch(() => null);
               if (!fetched || fetched.size === 0) break;
               for (const [, msg] of fetched) {
-                const m = msg as any;
-                if (m.author?.bot) continue;
-                const parsed = parseRobloxUsernames(m.content || '');
+                if (msg.author?.bot) continue;
+                const parsed = parseRobloxUsernames(msg.content || '');
                 for (const u of parsed) allUsernames.add(u);
-                lastId = m.id;
+                lastId = msg.id;
               }
               if (fetched.size < 100) break;
             }
@@ -703,19 +702,19 @@ export async function startBot() {
 
         const list = [...allUsernames];
         if (list.length === 0) {
-          return message.reply('No Roblox usernames found in either channel.') as any;
+          return message.reply('No Roblox usernames found in either channel.');
         }
 
         if (list.length > 50) {
           const text = list.join('\n');
           const buffer = Buffer.from(text, 'utf8');
           const attachment = new AttachmentBuilder(buffer, { name: 'channel_usernames.txt' });
-          return message.reply({ content: `Found **${list.length}** usernames across both channels:`, files: [attachment] }) as any;
+          return message.reply({ content: `Found **${list.length}** usernames across both channels:`, files: [attachment] });
         } else {
-          return message.reply(`Found **${list.length}** usernames across both channels:\n${list.join(', ')}`) as any;
+          return message.reply(`Found **${list.length}** usernames across both channels:\n${list.join(', ')}`);
         }
       } catch (err) {
-        return message.reply('Failed to scan channels.') as any;
+        return message.reply('Failed to scan channels.');
       }
     }
 
@@ -723,25 +722,24 @@ export async function startBot() {
       try {
         await message.reply('Scanning both username channels.').catch(() => null);
 
-        const allUsernames = new Set<string>();
+        const allUsernames = new Set();
 
         for (const { channelId } of ROBLOX_USERNAME_CHANNELS) {
           try {
             const chan = await client.channels.fetch(channelId).catch(() => null);
             if (!chan || !('messages' in chan)) continue;
 
-            let lastId: string | undefined = undefined;
+            let lastId = undefined;
             for (let batch = 0; batch < 5; batch++) {
-              const options: any = { limit: 100 };
+              const options = { limit: 100 };
               if (lastId) options.before = lastId;
-              const fetched = await (chan as any).messages.fetch(options).catch(() => null);
+              const fetched = await chan.messages.fetch(options).catch(() => null);
               if (!fetched || fetched.size === 0) break;
               for (const [, msg] of fetched) {
-                const m = msg as any;
-                if (m.author?.bot) continue;
-                const parsed = parseRobloxUsernames(m.content || '');
+                if (msg.author?.bot) continue;
+                const parsed = parseRobloxUsernames(msg.content || '');
                 for (const u of parsed) allUsernames.add(u);
-                lastId = m.id;
+                lastId = msg.id;
               }
               if (fetched.size < 100) break;
             }
@@ -750,20 +748,20 @@ export async function startBot() {
 
         const newList = [...allUsernames];
         if (newList.length === 0) {
-          return message.reply('No usernames found in those channels — whitelist was NOT changed.') as any;
+          return message.reply('No usernames found in those channels — whitelist was NOT changed.');
         }
 
         const { sha } = await getFile();
         await updateFile({ allowed_users: newList }, sha, 'resetall', 'Reset');
-        return message.reply(`Whitelist reset! **${newList.length}** usernames kept from the 2 channels. Everyone else removed.`) as any;
+        return message.reply(`Whitelist reset! **${newList.length}** usernames kept from the 2 channels. Everyone else removed.`);
       } catch (err) {
-        return message.reply('Failed to reset whitelist. Check logs or permissions.') as any;
+        return message.reply('Failed to reset whitelist. Check logs or permissions.');
       }
     }
 
     const game = getGameByChannelId(message.channel.id);
     if (game) {
-      let username: string | null = null;
+      let username = null;
       if (message.mentions && message.mentions.users.size > 0) {
         const u = message.mentions.users.first();
         if (u) username = u.username;
@@ -789,7 +787,7 @@ export async function startBot() {
           try {
             const channel = await client.channels.fetch(STATS_CHANNEL_ID);
             if (channel && channel.isTextBased()) {
-              await (channel as any).send(`🔔 (DEBUG) [${getGameName(game)}] Tracked execution by: ${username}`);
+              await channel.send(`🔔 (DEBUG) [${getGameName(game)}] Tracked execution by: ${username}`);
             }
           } catch (err) {}
         }
@@ -797,7 +795,7 @@ export async function startBot() {
     }
   });
 
-  client.on('guildMemberUpdate', async (oldMember: any, newMember: any) => {
+  client.on('guildMemberUpdate', async (oldMember, newMember) => {
     if (newMember.id === OWNER_USER_ID) return;
 
     for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
@@ -807,16 +805,16 @@ export async function startBot() {
         try {
           const channel = newMember.guild.channels.cache.get(channelId);
           if (!channel || !('messages' in channel)) continue;
-          const messages = await (channel as any).messages.fetch({ limit: 100 }).catch(() => null);
+          const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
           if (!messages) continue;
           for (const [, msg] of messages) {
-            if ((msg as any).author?.id === newMember.id && (msg as any).author?.id !== OWNER_USER_ID) {
-              await (msg as any).delete().catch(() => {});
+            if (msg.author?.id === newMember.id && msg.author?.id !== OWNER_USER_ID) {
+              await msg.delete().catch(() => {});
             }
           }
           const replyId = lastBotReply.get(channelId);
           if (replyId) {
-            await (channel as any).messages.delete(replyId).catch(() => {});
+            await channel.messages.delete(replyId).catch(() => {});
             lastBotReply.delete(channelId);
           }
         } catch {}
@@ -841,7 +839,7 @@ export async function startBot() {
         try {
           const channel = await client.channels.fetch(STATS_CHANNEL_ID);
           if (channel && channel.isTextBased()) {
-            await (channel as any).send(getStatsMessage());
+            await channel.send(getStatsMessage());
           }
         } catch (err) {}
       }
@@ -852,7 +850,7 @@ export async function startBot() {
             const channel = await client.channels.fetch(COMPARISON_CHANNEL_ID);
             if (channel && channel.isTextBased()) {
               const comparisonMessage = getComparisonMessage();
-              await (channel as any).send(comparisonMessage);
+              await channel.send(comparisonMessage);
             }
           } catch (err) {}
           for (const game in stats) {
@@ -872,7 +870,7 @@ export async function startBot() {
             if (channel && channel.isTextBased()) {
               const header = `🌅 **New Day Started!** (${getCurrentTimeFormatted()})`;
               const comparisonMessage = getComparisonMessage();
-              await (channel as any).send(`${header}\n\n${comparisonMessage}`);
+              await channel.send(`${header}\n\n${comparisonMessage}`);
             }
           } catch (err) {}
           for (const game in stats) {
@@ -888,7 +886,7 @@ export async function startBot() {
       }
     } catch (error) {}
   }, ONE_MINUTE);
-  client.on('error', (_err: any) => {});
+  client.on('error', (err) => {});
   client.once('ready', () => {});
   try {
     await client.login(DISCORD_TOKEN);
