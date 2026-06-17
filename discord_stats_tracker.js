@@ -572,24 +572,7 @@ export async function startBot() {
 
     const robloxChanConfig = ROBLOX_USERNAME_CHANNELS.find(c => c.channelId === message.channelId);
     if (robloxChanConfig) {
-      if (message.author?.id === OWNER_USER_ID) {
-        const usernames = parseRobloxUsernames(message.content || '');
-        if (usernames.length > 0) {
-          const prevReplyId = lastBotReply.get(robloxChanConfig.channelId);
-          if (prevReplyId && message.channel && 'messages' in message.channel) {
-            await message.channel.messages.delete(prevReplyId).catch(() => {});
-            lastBotReply.delete(robloxChanConfig.channelId);
-          }
-          const replyText = usernames.length === 1
-            ? `${usernames[0]} added to the whitelist!`
-            : `Roblox accounts added to the whitelist: **${usernames.join(', ')}**`;
-          const reply = await message.reply(replyText).catch(() => null);
-          if (reply) lastBotReply.set(robloxChanConfig.channelId, reply.id);
-        }
-        return;
-      }
-
-      if (!message.member?.roles.cache.has(robloxChanConfig.roleId)) {
+      if (message.author?.id !== OWNER_USER_ID && !message.member?.roles.cache.has(robloxChanConfig.roleId)) {
         await message.delete().catch(() => {});
         return;
       }
@@ -599,18 +582,32 @@ export async function startBot() {
 
       const prevReplyId = lastBotReply.get(robloxChanConfig.channelId);
       if (prevReplyId && message.channel && 'messages' in message.channel) {
-        await message.channel.messages.delete(prevReplyId).catch(() => {});
+        await (message.channel as any).messages.delete(prevReplyId).catch(() => {});
         lastBotReply.delete(robloxChanConfig.channelId);
       }
 
-      const replyText = usernames.length === 1
-        ? `${usernames[0]} added to the whitelist!`
-        : `Roblox accounts added to the whitelist: **${usernames.join(', ')}**`;
+      let replyText: string;
+      try {
+        const { json, sha } = await getFile();
+        json.allowed_users = json.allowed_users || [];
+        const toAdd = usernames.filter((u: string) => !json.allowed_users.includes(u));
+        if (toAdd.length > 0) {
+          json.allowed_users.push(...toAdd);
+          await updateFile(json, sha, toAdd.join(', '), 'Added');
+          replyText = toAdd.length === 1
+            ? `${toAdd[0]} added to the whitelist!`
+            : `Roblox accounts added to the whitelist: **${toAdd.join(', ')}**`;
+        } else {
+          replyText = usernames.length === 1
+            ? `${usernames[0]} is already whitelisted.`
+            : `All those usernames are already whitelisted.`;
+        }
+      } catch (err) {
+        replyText = 'Failed to update the whitelist.';
+      }
 
       const reply = await message.reply(replyText).catch(() => null);
-      if (reply) {
-        lastBotReply.set(robloxChanConfig.channelId, reply.id);
-      }
+      if (reply) lastBotReply.set(robloxChanConfig.channelId, reply.id);
       return;
     }
 
@@ -715,6 +712,44 @@ export async function startBot() {
         }
       } catch (err) {
         return message.reply('Failed to scan channels.');
+      }
+    }
+
+    if (message.content === '.reinsure' && message.author?.id === OWNER_USER_ID) {
+      try {
+        await message.reply('Checking channels against whitelist...').catch(() => null);
+        const channelUsernames = new Set();
+        for (const { channelId } of ROBLOX_USERNAME_CHANNELS) {
+          try {
+            const chan = await client.channels.fetch(channelId).catch(() => null);
+            if (!chan || !('messages' in chan)) continue;
+            let lastId: any = undefined;
+            for (let batch = 0; batch < 5; batch++) {
+              const opts: any = { limit: 100 };
+              if (lastId) opts.before = lastId;
+              const fetched = await (chan as any).messages.fetch(opts).catch(() => null);
+              if (!fetched || fetched.size === 0) break;
+              for (const [, msg] of fetched) {
+                if ((msg as any).author?.bot) continue;
+                const parsed = parseRobloxUsernames((msg as any).content || '');
+                for (const u of parsed) channelUsernames.add(u);
+                lastId = (msg as any).id;
+              }
+              if (fetched.size < 100) break;
+            }
+          } catch {}
+        }
+        const { json, sha } = await getFile();
+        json.allowed_users = json.allowed_users || [];
+        const missing = [...channelUsernames].filter((u: any) => !json.allowed_users.includes(u));
+        if (missing.length === 0) {
+          return message.reply(`All good — every username from both channels is already in the whitelist.`);
+        }
+        json.allowed_users.push(...missing);
+        await updateFile(json, sha, missing.join(', '), 'Reinsure');
+        return message.reply(`✅ Added **${missing.length}** missing username(s): ${missing.join(', ')}`);
+      } catch (err) {
+        return message.reply('Failed to re check');
       }
     }
 
