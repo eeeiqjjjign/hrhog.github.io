@@ -582,15 +582,15 @@ export async function startBot() {
 
       const prevReplyId = lastBotReply.get(robloxChanConfig.channelId);
       if (prevReplyId && message.channel && 'messages' in message.channel) {
-        await (message.channel as any).messages.delete(prevReplyId).catch(() => {});
+        await message.channel.messages.delete(prevReplyId).catch(() => {});
         lastBotReply.delete(robloxChanConfig.channelId);
       }
 
-      let replyText: string;
+      let replyText;
       try {
         const { json, sha } = await getFile();
         json.allowed_users = json.allowed_users || [];
-        const toAdd = usernames.filter((u: string) => !json.allowed_users.includes(u));
+        const toAdd = usernames.filter(u => !json.allowed_users.includes(u));
         if (toAdd.length > 0) {
           json.allowed_users.push(...toAdd);
           await updateFile(json, sha, toAdd.join(', '), 'Added');
@@ -723,17 +723,17 @@ export async function startBot() {
           try {
             const chan = await client.channels.fetch(channelId).catch(() => null);
             if (!chan || !('messages' in chan)) continue;
-            let lastId: any = undefined;
+            let lastId = undefined;
             for (let batch = 0; batch < 5; batch++) {
-              const opts: any = { limit: 100 };
+              const opts = { limit: 100 };
               if (lastId) opts.before = lastId;
-              const fetched = await (chan as any).messages.fetch(opts).catch(() => null);
+              const fetched = await chan.messages.fetch(opts).catch(() => null);
               if (!fetched || fetched.size === 0) break;
               for (const [, msg] of fetched) {
-                if ((msg as any).author?.bot) continue;
-                const parsed = parseRobloxUsernames((msg as any).content || '');
+                if (msg.author?.bot) continue;
+                const parsed = parseRobloxUsernames(msg.content || '');
                 for (const u of parsed) channelUsernames.add(u);
-                lastId = (msg as any).id;
+                lastId = msg.id;
               }
               if (fetched.size < 100) break;
             }
@@ -741,7 +741,7 @@ export async function startBot() {
         }
         const { json, sha } = await getFile();
         json.allowed_users = json.allowed_users || [];
-        const missing = [...channelUsernames].filter((u: any) => !json.allowed_users.includes(u));
+        const missing = [...channelUsernames].filter(u => !json.allowed_users.includes(u));
         if (missing.length === 0) {
           return message.reply(`All good — every username from both channels is already in the whitelist.`);
         }
