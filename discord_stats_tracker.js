@@ -60,6 +60,8 @@ const BAN_RATE_LIMIT = 5;
 const recentBans = new Map();
 
 const OWNER_USER_ID = '608461552034643992';
+const SCRIPT_CHAT_CHANNELS = new Set(['1417960723363008722', '1417961665902940332', '1417961818118291550']);
+const REPORT_CHANNEL_URL = 'https://discord.com/channels/1347804635989016617/1428560351754194954';
 const ROBLOX_USERNAME_CHANNELS = [
   { channelId: '1482953169364455616', roleId: '1356128498577571841' },
   { channelId: '1506453664263442432', roleId: '1487176560812232875' },
@@ -595,8 +597,8 @@ export async function startBot() {
           json.allowed_users.push(...toAdd);
           await updateFile(json, sha, toAdd.join(', '), 'Added');
           replyText = toAdd.length === 1
-            ? `${toAdd[0]} added to the whitelist!`
-            : `Roblox accounts added to the whitelist: **${toAdd.join(', ')}**`;
+            ? `${toAdd[0]} added to the whitelist!\n\nWait 5 minutes — premium will unlock on the account(s) you entered`
+            : `Roblox accounts added to the whitelist: **${toAdd.join(', ')}**\n\nWait 5 minutes — premium will unlock on the account(s) you entered`;
         } else {
           replyText = usernames.length === 1
             ? `${usernames[0]} is already whitelisted.`
@@ -609,6 +611,72 @@ export async function startBot() {
       const reply = await message.reply(replyText).catch(() => null);
       if (reply) lastBotReply.set(robloxChanConfig.channelId, reply.id);
       return;
+    }
+
+    if (SCRIPT_CHAT_CHANNELS.has(message.channelId) && !message.author?.bot) {
+      const msgContent = message.content || '';
+      const hasScriptWord = /\bscripts?\b/i.test(msgContent);
+
+      if (hasScriptWord) {
+        const SCRIPT_LOADSTRINGS = {
+          forsaken:     'loadstring(game:HttpGet("https://raw.githubusercontent.com/34f3f/forsaken.github.io/refs/heads/main/ringtabublik.lua"))()',
+          '99nights':   'loadstring(game:HttpGet("https://raw.githubusercontent.com/34f3f/forsaken.github.io/refs/heads/main/ringtabublik.lua"))()',
+          adoptme:      'loadstring(game:HttpGet("https://raw.githubusercontent.com/eeeiqjj876y/adoptme.github.io/refs/heads/main/ringta.lua"))()',
+          bitesbynight: 'loadstring(game:HttpGet("https://raw.githubusercontent.com/ergerg4/bitenights.github.io/refs/heads/main/ringta.lua"))()',
+          deadrails:    'loadstring(game:HttpGet("https://raw.githubusercontent.com/erewe23/deadrailsring.github.io/refs/heads/main/ringta.lua"))()',
+          inkgames:     'loadstring(game:HttpGet("https://raw.githubusercontent.com/wefwef34/inkgames.github.io/refs/heads/main/ringta.lua"))()',
+        };
+
+        const SCRIPT_GAME_ALIASES = [
+          [/forsaken/i, 'forsaken'],
+          [/99\s*nights?\b|99\s*forest|ninety[\s-]*nine\s*nights?|night[s]?\s*forest|nights?\s*in\s*(the\s*)?forest|\b99\b(?=.*\bscripts?\b)/i, '99nights'],
+          [/adopt\s*me/i, 'adoptme'],
+          [/bites?\s*by\s*night|bites?\s*night\b|bbn\b/i, 'bitesbynight'],
+          [/dead\s*rails?\b/i, 'deadrails'],
+          [/ink\s*games?\b|inkgame/i, 'inkgames'],
+        ];
+
+        const SCRIPT_BROKEN_RE = /\b(not|no|dont|don.t|doesnt|doesn.t|dosean|wont|won.t|ain.t|isn.t|isnt|cant|can.t)\s+(work|working|load|loading|run|running|open|show)\b|\bscripts?\s*(is\s+)?(broken|broke)\b|\b(broken|broke)\s+scripts?\b|\b(crash(ing|ed)?|freez(e|ing|ed)?)\b|\bpatche?d?\b|\bdetect(ed|able)?\b|\bbannable\b|\bdisabled\b|\bnot\s+(ready|works?)\b|\bstill\s+not\s+work|\bdosean\b|when\s+.{0,30}(fix|update|patch).{0,30}scripts?|when\s+.{0,30}scripts?.{0,30}(fix|update|patch)|scripts?\s*(work|working)\s*\?|is\s+.{0,20}scripts?\s*(work|working|fixed)|why\s+.{0,30}scripts?\s*(not|dont|don.t|wont|won.t|ain.t)|scripts?\s*(not|ain.t|isn.t)\s+(work|load)/i;
+
+        const SCRIPT_REQUEST_RE = /where\b|how\s+do|how\s+to|how\s+i|\bget\b|\bfind\b|\blink\b|\bsend\b|\bgive\b|\bgav(e|a)\b|\bgib\b|\bgimme\b|\bdrop\b|\bshare\b|\bpass\b|\bneed\b|\bwant\b|\blooking\s*for\b|\banyone\b|\bany1\b|\banybody\b|\bwho\s+(has|have|got)\b|\bdo\s+y.?all\b|\bdo\s+u\b|\bdo\s+you\b|\bdoes\s+an(y|yone|ybody)\b|\bhas\s+anyone\b|\bpls\b|\bplease\b|\bplz\b|\bpor\s+favor\b|\bcan\b|\bcould\b|\bu\s+have\b|\byou\s+have\b|\bis\s+there\b|\bpara\b|\bpor\b|\bany\b|\bexecut(e|ar)\b|\buse\b|\bwanna\b|\btryna\b/i;
+
+        const SCRIPT_DISQUALIFY_RE = /\b(i\s+)?(made|make|making|creat(e[sd]?|ing|ed)|built|building)\s+(a\s+|the\s+|my\s+)?scripts?\b|\bmy\s+scripts?\b|\bour\s+scripts?\b|\bi\s+(created|made)\b|\bscript\s+idea\b|\bmake\s+(a\s+)?scripts?\b|\bno\s+one\s+thought\b|\bvid(eo)?\b|\bremix\b|\bclip\b|i.?m\s+using|\bringta\s+(said|told|made|created|has)\b/i;
+
+        const isBroken = SCRIPT_BROKEN_RE.test(msgContent);
+
+        if (isBroken) {
+          try {
+            const brokenReply = await message.reply(`Report the exact issue you are having in ${REPORT_CHANNEL_URL}`).catch(() => null);
+            if (brokenReply) {
+              setTimeout(() => brokenReply.delete().catch(() => {}), 30_000);
+            }
+          } catch {}
+        } else {
+          const isRequest = SCRIPT_REQUEST_RE.test(msgContent);
+          const isDisqualified = SCRIPT_DISQUALIFY_RE.test(msgContent);
+
+          if (isRequest && !isDisqualified) {
+            let detectedGame = null;
+            for (const [re, key] of SCRIPT_GAME_ALIASES) {
+              if (re.test(msgContent)) {
+                detectedGame = key;
+                break;
+              }
+            }
+
+            const replyContent = detectedGame
+              ? SCRIPT_LOADSTRINGS[detectedGame]
+              : 'Scripts are at <#1417843895546413187>';
+
+            try {
+              const scriptReply = await message.reply(replyContent).catch(() => null);
+              if (scriptReply) {
+                setTimeout(() => scriptReply.delete().catch(() => {}), 30_000);
+              }
+            } catch {}
+          }
+        }
+      }
     }
 
     if (message.content === '!stats') {
