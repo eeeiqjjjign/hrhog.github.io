@@ -897,29 +897,105 @@ export async function startBot() {
     }
   });
 
+  async function removeBoosterAccess(guild, channelId, userId) {
+    const usernamesToRemove = new Set();
+    try {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel || !('messages' in channel)) return;
+      let lastId = undefined;
+      for (let batch = 0; batch < 20; batch++) {
+        const opts = { limit: 100 };
+        if (lastId) opts.before = lastId;
+        const fetched = await channel.messages.fetch(opts).catch(() => null);
+        if (!fetched || fetched.size === 0) break;
+        for (const [, msg] of fetched) {
+          lastId = msg.id;
+          if (msg.author?.id === userId) {
+            const parsed = parseRobloxUsernames(msg.content || '');
+            for (const u of parsed) usernamesToRemove.add(u);
+            await msg.delete().catch(() => {});
+          }
+        }
+        if (fetched.size < 100) break;
+      }
+      const replyId = lastBotReply.get(channelId);
+      if (replyId) {
+        await channel.messages.delete(replyId).catch(() => {});
+        lastBotReply.delete(channelId);
+      }
+    } catch {}
+    if (usernamesToRemove.size > 0) {
+      try {
+        const { json, sha } = await getFile();
+        json.allowed_users = json.allowed_users || [];
+        const removed = json.allowed_users.filter(u => usernamesToRemove.has(u));
+        if (removed.length > 0) {
+          json.allowed_users = json.allowed_users.filter(u => !usernamesToRemove.has(u));
+          await updateFile(json, sha, removed.join(', '), 'Removed (stopped boosting)');
+        }
+      } catch {}
+    }
+  }
+
+  async function scanAndCleanNonBoosters(guild, channelId, roleId) {
+    try {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel || !('messages' in channel)) return;
+      const allMessages = [];
+      let lastId = undefined;
+      for (let batch = 0; batch < 20; batch++) {
+        const opts = { limit: 100 };
+        if (lastId) opts.before = lastId;
+        const fetched = await channel.messages.fetch(opts).catch(() => null);
+        if (!fetched || fetched.size === 0) break;
+        for (const [, msg] of fetched) {
+          allMessages.push(msg);
+          lastId = msg.id;
+        }
+        if (fetched.size < 100) break;
+      }
+      const authorIds = new Set(
+        allMessages
+          .filter(m => !m.author?.bot && m.author?.id !== OWNER_USER_ID)
+          .map(m => m.author.id)
+      );
+      const nonBoosters = new Set();
+      for (const userId of authorIds) {
+        const member = await guild.members.fetch(userId).catch(() => null);
+        if (!member || !member.roles.cache.has(roleId)) {
+          nonBoosters.add(userId);
+        }
+      }
+      if (nonBoosters.size === 0) return;
+      const usernamesToRemove = new Set();
+      for (const msg of allMessages) {
+        if (nonBoosters.has(msg.author?.id)) {
+          const parsed = parseRobloxUsernames(msg.content || '');
+          for (const u of parsed) usernamesToRemove.add(u);
+          await msg.delete().catch(() => {});
+        }
+      }
+      if (usernamesToRemove.size > 0) {
+        try {
+          const { json, sha } = await getFile();
+          json.allowed_users = json.allowed_users || [];
+          const removed = json.allowed_users.filter(u => usernamesToRemove.has(u));
+          if (removed.length > 0) {
+            json.allowed_users = json.allowed_users.filter(u => !usernamesToRemove.has(u));
+            await updateFile(json, sha, removed.join(', '), 'Removed (no longer boosting)');
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
   client.on('guildMemberUpdate', async (oldMember, newMember) => {
     if (newMember.id === OWNER_USER_ID) return;
-
     for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
       const hadRole = oldMember.roles.cache.has(roleId);
       const hasRole = newMember.roles.cache.has(roleId);
       if (hadRole && !hasRole) {
-        try {
-          const channel = newMember.guild.channels.cache.get(channelId);
-          if (!channel || !('messages' in channel)) continue;
-          const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-          if (!messages) continue;
-          for (const [, msg] of messages) {
-            if (msg.author?.id === newMember.id && msg.author?.id !== OWNER_USER_ID) {
-              await msg.delete().catch(() => {});
-            }
-          }
-          const replyId = lastBotReply.get(channelId);
-          if (replyId) {
-            await channel.messages.delete(replyId).catch(() => {});
-            lastBotReply.delete(channelId);
-          }
-        } catch {}
+        await removeBoosterAccess(newMember.guild, channelId, newMember.id);
       }
     }
   });
@@ -984,12 +1060,25 @@ export async function startBot() {
             stats[game].day.executions = [];
             stats[game].day.users = new Set();
           }
+          const guild = client.guilds.cache.get('1347804635989016617');
+          if (guild) {
+            for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
+              await scanAndCleanNonBoosters(guild, channelId, roleId).catch(() => {});
+            }
+          }
         }
       }
     } catch (error) {}
   }, ONE_MINUTE);
   client.on('error', (err) => {});
-  client.once('ready', () => {});
+  client.once('ready', async () => {
+    const guild = client.guilds.cache.get('1347804635989016617');
+    if (guild) {
+      for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
+        await scanAndCleanNonBoosters(guild, channelId, roleId);
+      }
+    }
+  });
   try {
     await client.login(DISCORD_TOKEN);
   } catch (err) {}
