@@ -487,13 +487,22 @@ export async function startBot() {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
-      GatewayIntentBits.GuildMembers,
     ],
   });
   let lastHourIndex = 0;
   let lastDayIndex = 0;
 
   const lastBotReply = new Map();
+  const watchedBoosterMembers = new Map();
+  let boosterPollRunning = false;
+  const boosterWatchKey = (guildId, channelId, roleId, userId) =>
+    `${guildId}:${channelId}:${roleId}:${userId}`;
+  const rememberBoosterMember = (guild, channelId, roleId, userId) => {
+    watchedBoosterMembers.set(
+      boosterWatchKey(guild.id, channelId, roleId, userId),
+      { guildId: guild.id, channelId, roleId, userId }
+    );
+  };
 
   client.on('ready', async () => {
     const now = Date.now();
@@ -516,6 +525,24 @@ export async function startBot() {
   });
 
   client.on('messageCreate', async (message) => {
+    const boosterChannel = ROBLOX_USERNAME_CHANNELS.find(
+      entry => entry.channelId === message.channelId
+    );
+    if (boosterChannel && message.guild && !message.author.bot) {
+      let postingMember = message.member;
+      if (!postingMember) {
+        postingMember = await message.guild.members.fetch(message.author.id).catch(() => null);
+      }
+      if (postingMember?.roles.cache.has(boosterChannel.roleId)) {
+        rememberBoosterMember(
+          message.guild,
+          boosterChannel.channelId,
+          boosterChannel.roleId,
+          message.author.id
+        );
+      }
+    }
+
     if (message.channelId === MOD_LOG_CHANNEL_ID) {
       const guild = message.guild;
       if (guild && guild.id === '1347804635989016617') {
@@ -534,6 +561,15 @@ export async function startBot() {
             member = guild.members.cache.find(
               m => m.user.username === usernameFromFooter || m.nickname === usernameFromFooter
             );
+            if (!member) {
+              const matches = await guild.members.search({
+                query: usernameFromFooter,
+                limit: 10
+              }).catch(() => null);
+              member = matches?.find(
+                m => m.user.username === usernameFromFooter || m.nickname === usernameFromFooter
+              ) || null;
+            }
             moderatorId = member ? member.id : null;
           }
         }
@@ -962,7 +998,12 @@ export async function startBot() {
       const nonBoosters = new Set();
       for (const userId of authorIds) {
         const member = await guild.members.fetch(userId).catch(() => null);
-        if (!member || !member.roles.cache.has(roleId)) {
+        if (member && member.roles.cache.has(roleId)) {
+          rememberBoosterMember(guild, channelId, roleId, userId);
+        } else {
+          watchedBoosterMembers.delete(
+            boosterWatchKey(guild.id, channelId, roleId, userId)
+          );
           nonBoosters.add(userId);
         }
       }
@@ -989,20 +1030,31 @@ export async function startBot() {
     } catch {}
   }
 
-  client.on('guildMemberUpdate', async (oldMember, newMember) => {
-    if (newMember.id === OWNER_USER_ID) return;
-    for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
-      const hadRole = oldMember.roles.cache.has(roleId);
-      const hasRole = newMember.roles.cache.has(roleId);
-      if (hadRole && !hasRole) {
-        await removeBoosterAccess(newMember.guild, channelId, newMember.id);
+  async function pollTrackedBoosterMembers(guild) {
+    if (boosterPollRunning || watchedBoosterMembers.size === 0) return;
+    boosterPollRunning = true;
+    try {
+      for (const [key, watched] of [...watchedBoosterMembers.entries()]) {
+        if (watched.guildId !== guild.id) continue;
+        const member = await guild.members.fetch(watched.userId).catch(() => null);
+        if (!member) continue;
+        if (!member.roles.cache.has(watched.roleId)) {
+          watchedBoosterMembers.delete(key);
+          await removeBoosterAccess(guild, watched.channelId, watched.userId);
+        }
       }
+    } catch (error) {
+      console.error('[Bot] Booster-role polling failed:', error);
+    } finally {
+      boosterPollRunning = false;
     }
-  });
+  }
 
   setInterval(async () => {
     const now = Date.now();
     try {
+      const watchedGuild = client.guilds.cache.get('1347804635989016617');
+      if (watchedGuild) await pollTrackedBoosterMembers(watchedGuild);
       cleanOldStats();
       const currentHourIndex = Math.floor(now / ONE_HOUR);
       const currentDayIndex = Math.floor(now / ONE_DAY);
@@ -1070,7 +1122,9 @@ export async function startBot() {
       }
     } catch (error) {}
   }, ONE_MINUTE);
-  client.on('error', (err) => {});
+  client.on('error', (err) => {
+    console.error('[Bot] Discord client error:', err);
+  });
   client.once('ready', async () => {
     const guild = client.guilds.cache.get('1347804635989016617');
     if (guild) {
@@ -1079,7 +1133,13 @@ export async function startBot() {
       }
     }
   });
+  if (!DISCORD_TOKEN) {
+    console.error('[Bot] Missing DISCORD_TOKEN or DISCORD_BOT_TOKEN.');
+    return;
+  }
   try {
     await client.login(DISCORD_TOKEN);
-  } catch (err) {}
+  } catch (err) {
+    console.error('[Bot] Discord login failed:', err);
+  }
 }
