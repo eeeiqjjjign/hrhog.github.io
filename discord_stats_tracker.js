@@ -1046,7 +1046,7 @@ export async function startBot() {
           try {
             const channel = await client.channels.fetch(COMPARISON_CHANNEL_ID);
             if (channel && channel.isTextBased()) {
-              const header = `🌅 **New Day Started!** (${getCurrentTimeFormatted()})`;
+              const header = `🌅 **NewWWww Day Started!** (${getCurrentTimeFormatted()})`;
               const comparisonMessage = getComparisonMessage();
               await channel.send(`${header}\n\n${comparisonMessage}`);
             }
