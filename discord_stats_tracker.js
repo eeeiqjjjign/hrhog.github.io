@@ -791,14 +791,14 @@ export async function startBot() {
       const username = args[1];
       const durationToken = args[2];
       if (!username) {
-        return message.reply('Provide a Roblox username. Usage: `.add name` or `.add name 12h` / `.add name 12d`');
+        return message.reply('Provide a Roblox username. Usage: `.add name` or `.add name <hours>h` / `.add name <days>d`.');
       }
       if (args.length > 3) {
-        return message.reply('Usage: `.add name` or `.add name 12h` / `.add name 12d`');
+        return message.reply('Usage: `.add name` or `.add name <hours>h` / `.add name <days>d`.');
       }
       const duration = durationToken ? parseWhitelistDuration(durationToken) : null;
       if (durationToken && !duration) {
-        return message.reply('Invalid duration. Use a positive number followed by `h` or `d`, such as `12h` or `12d`.');
+        return message.reply('Invalid duration. Use any positive whole number followed by `h` or `d`, such as `3h`, `36h`, `2d`, or `30d`.');
       }
       try {
         const { json, sha } = await getFile();
