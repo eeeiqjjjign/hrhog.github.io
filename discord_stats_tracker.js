@@ -347,6 +347,69 @@ async function updateFile(newJson, sha, username, action) {
     },
   });
 }
+function ensureWhitelistFields(json) {
+  if (!Array.isArray(json.allowed_users)) json.allowed_users = [];
+  if (
+    !json.allowed_user_expirations
+    || typeof json.allowed_user_expirations !== 'object'
+    || Array.isArray(json.allowed_user_expirations)
+  ) {
+    json.allowed_user_expirations = {};
+  }
+  return json;
+}
+function parseWhitelistDuration(token) {
+  const match = /^([1-9]\d*)([hd])$/i.exec(token || '');
+  if (!match) return null;
+
+  const amount = Number(match[1]);
+  if (!Number.isSafeInteger(amount)) return null;
+
+  const unit = match[2].toLowerCase();
+  const unitMs = unit === 'h' ? ONE_HOUR : ONE_DAY;
+  const durationMs = amount * unitMs;
+  if (!Number.isSafeInteger(durationMs)) return null;
+
+  return {
+    amount,
+    unit,
+    durationMs,
+    label: `${amount} ${unit === 'h' ? (amount === 1 ? 'hour' : 'hours') : (amount === 1 ? 'day' : 'days')}`,
+  };
+}
+let whitelistExpiryCleanupRunning = false;
+async function removeExpiredWhitelistUsers() {
+  if (whitelistExpiryCleanupRunning) return;
+  whitelistExpiryCleanupRunning = true;
+
+  try {
+    const { json, sha } = await getFile();
+    ensureWhitelistFields(json);
+
+    const now = Date.now();
+    const expiredUsernames = Object.entries(json.allowed_user_expirations)
+      .filter(([, expiresAt]) => {
+        const expiryTime = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+        return Number.isFinite(expiryTime) && expiryTime <= now;
+      })
+      .map(([username]) => username);
+
+    if (expiredUsernames.length === 0) return;
+
+    const expiredSet = new Set(expiredUsernames);
+    json.allowed_users = json.allowed_users.filter(username => !expiredSet.has(username));
+    for (const username of expiredUsernames) {
+      delete json.allowed_user_expirations[username];
+    }
+
+    await updateFile(json, sha, expiredUsernames.join(', '), 'Expired');
+    console.log(`[Whitelist] Automatically removed expired users: ${expiredUsernames.join(', ')}`);
+  } catch (error) {
+    console.error('[Whitelist] Failed to remove expired users:', error.message);
+  } finally {
+    whitelistExpiryCleanupRunning = false;
+  }
+}
 function isAllowed(message) {
   if (
     !message.guild
@@ -627,10 +690,13 @@ export async function startBot() {
       let replyText;
       try {
         const { json, sha } = await getFile();
-        json.allowed_users = json.allowed_users || [];
+        ensureWhitelistFields(json);
         const toAdd = usernames.filter(u => !json.allowed_users.includes(u));
         if (toAdd.length > 0) {
           json.allowed_users.push(...toAdd);
+          for (const username of toAdd) {
+            delete json.allowed_user_expirations[username];
+          }
           await updateFile(json, sha, toAdd.join(', '), 'Added');
           replyText = toAdd.length === 1
             ? `${toAdd[0]} added to the whitelist!\n\nWait 5 minutes — premium will unlock on the account(s) you entered`
@@ -721,17 +787,57 @@ export async function startBot() {
       return;
     }
     if (message.content.startsWith('.add ') && isAllowed(message)) {
-      const username = message.content.split(' ')[1];
-      if (!username) return message.reply('Provide a real Roblox username. Usage: .add name');
+      const args = message.content.trim().split(/\s+/);
+      const username = args[1];
+      const durationToken = args[2];
+      if (!username) {
+        return message.reply('Provide a Roblox username. Usage: `.add name` or `.add name 12h` / `.add name 12d`');
+      }
+      if (args.length > 3) {
+        return message.reply('Usage: `.add name` or `.add name 12h` / `.add name 12d`');
+      }
+      const duration = durationToken ? parseWhitelistDuration(durationToken) : null;
+      if (durationToken && !duration) {
+        return message.reply('Invalid duration. Use a positive number followed by `h` or `d`, such as `12h` or `12d`.');
+      }
       try {
         const { json, sha } = await getFile();
-        json.allowed_users = json.allowed_users || [];
-        if (json.allowed_users.includes(username)) {
+        ensureWhitelistFields(json);
+        const isAlreadyAllowed = json.allowed_users.includes(username);
+        const hasExpiry = Object.prototype.hasOwnProperty.call(
+          json.allowed_user_expirations,
+          username
+        );
+
+        if (duration) {
+          const expiresAtMs = Date.now() + duration.durationMs;
+          const expiresAt = new Date(expiresAtMs);
+          if (!Number.isFinite(expiresAt.getTime())) {
+            return message.reply('That duration is too long. Please use a smaller number of hours or days.');
+          }
+
+          if (!isAlreadyAllowed) json.allowed_users.push(username);
+          json.allowed_user_expirations[username] = expiresAt.toISOString();
+          await updateFile(json, sha, username, 'Added temporarily');
+
+          const expiryUnix = Math.floor(expiresAtMs / 1000);
+          return message.reply(
+            `✅ Added \`${username}\` to the whitelist for ${duration.label}. It will be removed automatically at <t:${expiryUnix}:F> (<t:${expiryUnix}:R>).`
+          );
+        }
+
+        if (isAlreadyAllowed && !hasExpiry) {
           return message.reply(`${username} is already whitelisted.`);
         }
-        json.allowed_users.push(username);
+
+        if (!isAlreadyAllowed) json.allowed_users.push(username);
+        delete json.allowed_user_expirations[username];
         await updateFile(json, sha, username, 'Added');
-        return message.reply(`${username} added to the whitelist!`);
+        return message.reply(
+          isAlreadyAllowed
+            ? `✅ \`${username}\` was already whitelisted; its expiry was cleared, so it is now permanent.`
+            : `✅ \`${username}\` added to the whitelist permanently.`
+        );
       } catch (err) {
         return message.reply('Failed to update the whitelist. Check logs or ask ringta if still broken.');
       }
@@ -741,12 +847,17 @@ export async function startBot() {
       if (!username) return message.reply('Provide a Roblox username. Usage: .remove name');
       try {
         const { json, sha } = await getFile();
-        json.allowed_users = json.allowed_users || [];
+        ensureWhitelistFields(json);
         const idx = json.allowed_users.indexOf(username);
-        if (idx === -1) {
+        const hadExpiry = Object.prototype.hasOwnProperty.call(
+          json.allowed_user_expirations,
+          username
+        );
+        if (idx === -1 && !hadExpiry) {
           return message.reply(`${username} is not in the whitelist.`);
         }
-        json.allowed_users.splice(idx, 1);
+        if (idx !== -1) json.allowed_users.splice(idx, 1);
+        delete json.allowed_user_expirations[username];
         await updateFile(json, sha, username, 'Removed');
         return message.reply(`${username} removed from the whitelist!`);
       } catch (err) {
@@ -843,12 +954,15 @@ export async function startBot() {
           } catch {}
         }
         const { json, sha } = await getFile();
-        json.allowed_users = json.allowed_users || [];
+        ensureWhitelistFields(json);
         const missing = [...channelUsernames].filter(u => !json.allowed_users.includes(u));
         if (missing.length === 0) {
           return message.reply(`All good — every username from both channels is already in the whitelist.`);
         }
         json.allowed_users.push(...missing);
+        for (const username of missing) {
+          delete json.allowed_user_expirations[username];
+        }
         await updateFile(json, sha, missing.join(', '), 'Reinsure');
         return message.reply(`✅ Added **${missing.length}** missing username(s): ${missing.join(', ')}`);
       } catch (err) {
@@ -889,8 +1003,10 @@ export async function startBot() {
           return message.reply('No usernames found in those channels — whitelist was NOT changed.');
         }
 
-        const { sha } = await getFile();
-        await updateFile({ allowed_users: newList }, sha, 'resetall', 'Reset');
+        const { json, sha } = await getFile();
+        json.allowed_users = newList;
+        json.allowed_user_expirations = {};
+        await updateFile(json, sha, 'resetall', 'Reset');
         return message.reply(`Whitelist reset! **${newList.length}** usernames kept from the 2 channels. Everyone else removed.`);
       } catch (err) {
         return message.reply('Failed to reset whitelist. Check logs or permissions.');
@@ -963,10 +1079,13 @@ export async function startBot() {
     if (usernamesToRemove.size > 0) {
       try {
         const { json, sha } = await getFile();
-        json.allowed_users = json.allowed_users || [];
+        ensureWhitelistFields(json);
         const removed = json.allowed_users.filter(u => usernamesToRemove.has(u));
         if (removed.length > 0) {
           json.allowed_users = json.allowed_users.filter(u => !usernamesToRemove.has(u));
+          for (const username of removed) {
+            delete json.allowed_user_expirations[username];
+          }
           await updateFile(json, sha, removed.join(', '), 'Removed (stopped boosting)');
         }
       } catch {}
@@ -1019,10 +1138,13 @@ export async function startBot() {
       if (usernamesToRemove.size > 0) {
         try {
           const { json, sha } = await getFile();
-          json.allowed_users = json.allowed_users || [];
+          ensureWhitelistFields(json);
           const removed = json.allowed_users.filter(u => usernamesToRemove.has(u));
           if (removed.length > 0) {
             json.allowed_users = json.allowed_users.filter(u => !usernamesToRemove.has(u));
+            for (const username of removed) {
+              delete json.allowed_user_expirations[username];
+            }
             await updateFile(json, sha, removed.join(', '), 'Removed (no longer boosting)');
           }
         } catch {}
@@ -1053,6 +1175,7 @@ export async function startBot() {
   setInterval(async () => {
     const now = Date.now();
     try {
+      await removeExpiredWhitelistUsers();
       const watchedGuild = client.guilds.cache.get('1347804635989016617');
       if (watchedGuild) await pollTrackedBoosterMembers(watchedGuild);
       cleanOldStats();
@@ -1126,6 +1249,7 @@ export async function startBot() {
     console.error('[Bot] Discord client error:', err);
   });
   client.once('ready', async () => {
+    await removeExpiredWhitelistUsers();
     const guild = client.guilds.cache.get('1347804635989016617');
     if (guild) {
       for (const { channelId, roleId } of ROBLOX_USERNAME_CHANNELS) {
