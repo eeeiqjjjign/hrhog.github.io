@@ -60,6 +60,11 @@ const BAN_RATE_LIMIT = 5;
 const recentBans = new Map();
 
 const OWNER_USER_ID = '608461552034643992';
+const MYSTERY_PRIZE_VIDEO_ALLOWED_USER_IDS = new Set([
+  OWNER_USER_ID,
+  '1456847719254720762',
+  '1512826842640551988',
+]);
 const SCRIPT_CHAT_CHANNELS = new Set(['1417960723363008722', '1417961665902940332', '1417961818118291550', '1424442417381380106']);
 const REPORT_CHANNEL_URL = 'https://discord.com/channels/1347804635989016617/1428560351754194954';
 const ROBLOX_USERNAME_CHANNELS = [
@@ -927,6 +932,23 @@ export async function startBot() {
       } catch (err) {
         return message.reply('Failed to scan channels.');
       }
+    }
+
+    if (
+      message.content.startsWith('.mysteryprizevideo')
+      && MYSTERY_PRIZE_VIDEO_ALLOWED_USER_IDS.has(message.author?.id)
+    ) {
+      const target = message.mentions.users.first();
+      if (!target) {
+        return message.reply('Usage: `.mysteryprizevideo @user`');
+      }
+
+      const mysteryPrizeFriends = ['fireflies', '4sjo', 'Aki', 'Cosco'];
+      const friend = mysteryPrizeFriends[Math.floor(Math.random() * mysteryPrizeFriends.length)];
+      return message.reply({
+        content: `${target}, your mystery prize is the fact you can be good friends with ${friend} if you want.`,
+        allowedMentions: { users: [target.id], repliedUser: false },
+      });
     }
 
     if (message.content === '.reinsure' && message.author?.id === OWNER_USER_ID) {
